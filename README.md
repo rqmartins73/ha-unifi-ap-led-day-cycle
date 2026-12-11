@@ -32,7 +32,16 @@ Some access points can be kept off during the morning period, for example one ne
 
 Tested on four U6 LR access points (firmware 8.9.3) with UniFi Network 11.1.65 and Home Assistant 2026.12.
 
-**Check before importing:** in Developer tools → States, open the LED light of your access point and look at `supported_color_modes`. This blueprint needs `rgb`. Reports so far: U6 LR (model UALR6v2, board revision 19) shows `rgb`; U6 Pro (board revision 50) shows `onoff` and has no colour; on a U7 Pro the colour was ignored.
+**Check before importing:** in Developer tools → States, open the LED light of your access point and look at `supported_color_modes`. This blueprint needs `rgb`. Reports so far:
+
+| Access point | `supported_color_modes` |
+|---|---|
+| U6 LR (model UALR6v2, board revision 19) | `rgb` |
+| U6 Pro (board revision 50) | `onoff` |
+| U7 Pro (board revision 13) | `onoff` |
+| UAL6 (hardware 15), U7MP (hardware 18), UHDIW (hardware 14) | `onoff` |
+
+So far the U6 LR is the only model reported with colour.
 
 ## Inputs
 
