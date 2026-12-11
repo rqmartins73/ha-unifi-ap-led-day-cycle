@@ -1,0 +1,279 @@
+blueprint:
+  name: UniFi AP LED day cycle
+  description: >-
+    Changes the LED colour and brightness of UniFi access points through the day
+    and turns the LEDs off at night.
+
+
+    The day is split into six periods: morning (sunrise to a fixed time), day,
+    afternoon (a chosen time before sunset), evening (sunset to a fixed time),
+    late evening (dimmed) and night (off). Each lit period has its own colour and
+    brightness.
+
+
+    The automation works out the current period from the clock and the sun every
+    time it runs, so a Home Assistant restart, a missed trigger or a manual run
+    always ends in the right state.
+
+
+    Requires the LED light entities of the UniFi Network integration (access
+    points with an RGB LED). Tested on U6 LR. Colour and brightness are always
+    sent together, and a change takes 5 to 12 seconds to show on the access
+    point. Pure, saturated colours look best on these LEDs; pastel mixes look
+    washed out.
+
+
+    The "dim" time must be before midnight. The "off" time may be after midnight.
+  domain: automation
+  author: Ricardo Martins
+  source_url: https://github.com/rqmartins73/ha-unifi-ap-led-day-cycle/blob/main/unifi_ap_led_day_cycle.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    leds:
+      name: Access point LEDs
+      icon: mdi:access-point
+      input:
+        lights:
+          name: AP LED lights
+          description: The LED light entity of each access point to control.
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: light
+                  integration: unifi
+        morning_off_lights:
+          name: LEDs that stay off in the morning
+          description: >-
+            Optional. Access points from the list above whose LED should stay
+            off from sunrise until the day period starts, for example one next
+            to a bedroom.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: light
+                  integration: unifi
+    times:
+      name: Times
+      icon: mdi:clock-outline
+      input:
+        day_time:
+          name: Day starts at
+          description: End of the morning period.
+          default: "11:00:00"
+          selector:
+            time: {}
+        afternoon_offset:
+          name: Afternoon starts
+          description: How long before sunset the afternoon colour begins.
+          default: "-02:00:00"
+          selector:
+            select:
+              mode: dropdown
+              options:
+                - label: 30 minutes before sunset
+                  value: "-00:30:00"
+                - label: 1 hour before sunset
+                  value: "-01:00:00"
+                - label: 1 hour 30 minutes before sunset
+                  value: "-01:30:00"
+                - label: 2 hours before sunset
+                  value: "-02:00:00"
+                - label: 3 hours before sunset
+                  value: "-03:00:00"
+        dim_time:
+          name: Dim at
+          description: Start of the late evening period. Must be before midnight.
+          default: "21:30:00"
+          selector:
+            time: {}
+        off_time:
+          name: Turn off at
+          description: Start of the night. The LEDs stay off until sunrise.
+          default: "02:00:00"
+          selector:
+            time: {}
+    colours:
+      name: Colours and brightness
+      icon: mdi:palette
+      input:
+        morning_color:
+          name: Morning colour
+          default: [0, 255, 0]
+          selector:
+            color_rgb: {}
+        morning_brightness:
+          name: Morning brightness
+          default: 4
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        day_color:
+          name: Day colour
+          default: [0, 0, 255]
+          selector:
+            color_rgb: {}
+        day_brightness:
+          name: Day brightness
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        afternoon_color:
+          name: Afternoon colour
+          default: [255, 40, 0]
+          selector:
+            color_rgb: {}
+        afternoon_brightness:
+          name: Afternoon brightness
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        evening_color:
+          name: Evening colour
+          default: [255, 0, 0]
+          selector:
+            color_rgb: {}
+        evening_brightness:
+          name: Evening brightness
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        late_color:
+          name: Late evening colour
+          default: [255, 0, 0]
+          selector:
+            color_rgb: {}
+        late_brightness:
+          name: Late evening brightness
+          default: 4
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+
+mode: queued
+max: 3
+
+variables:
+  all_lights: !input lights
+  quiet_lights: !input morning_off_lights
+  morning_lights: "{{ all_lights | reject('in', quiet_lights) | list }}"
+
+triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: sun
+    event: sunrise
+  - trigger: time
+    at: !input day_time
+  - trigger: sun
+    event: sunset
+    offset: !input afternoon_offset
+  - trigger: sun
+    event: sunset
+  - trigger: time
+    at: !input dim_time
+  - trigger: time
+    at: !input off_time
+
+actions:
+  - choose:
+      - alias: Late evening - dimmed
+        conditions:
+          - condition: time
+            after: !input dim_time
+            before: !input off_time
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input lights
+            data:
+              rgb_color: !input late_color
+              brightness_pct: !input late_brightness
+      - alias: Morning
+        conditions:
+          - condition: sun
+            after: sunrise
+          - condition: time
+            before: !input day_time
+        sequence:
+          - if:
+              - "{{ quiet_lights | count > 0 }}"
+            then:
+              - action: light.turn_off
+                target:
+                  entity_id: "{{ quiet_lights }}"
+          - if:
+              - "{{ morning_lights | count > 0 }}"
+            then:
+              - action: light.turn_on
+                target:
+                  entity_id: "{{ morning_lights }}"
+                data:
+                  rgb_color: !input morning_color
+                  brightness_pct: !input morning_brightness
+      - alias: Day
+        conditions:
+          - condition: time
+            after: !input day_time
+          - condition: sun
+            before: sunset
+            before_offset: !input afternoon_offset
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input lights
+            data:
+              rgb_color: !input day_color
+              brightness_pct: !input day_brightness
+      - alias: Afternoon
+        conditions:
+          - condition: sun
+            after: sunset
+            after_offset: !input afternoon_offset
+            before: sunset
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input lights
+            data:
+              rgb_color: !input afternoon_color
+              brightness_pct: !input afternoon_brightness
+      - alias: Evening
+        conditions:
+          - condition: sun
+            after: sunset
+          - condition: time
+            before: !input dim_time
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input lights
+            data:
+              rgb_color: !input evening_color
+              brightness_pct: !input evening_brightness
+    default:
+      - alias: Night - off
+        action: light.turn_off
+        target:
+          entity_id: !input lights
